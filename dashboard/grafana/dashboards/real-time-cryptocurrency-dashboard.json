@@ -1,0 +1,352 @@
+{
+  "id": null,
+  "uid": "fg532uismcp34f",
+  "title": "Real-Time Cryptocurrency Dashboard",
+  "tags": [],
+  "timezone": "browser",
+  "refresh": "5s",
+  "schemaVersion": 40,
+  "version": 1,
+  "time": {
+    "from": "now-6h",
+    "to": "now"
+  },
+  "templating": {
+    "list": [
+      {
+        "current": {
+          "text": "BTC-USD",
+          "value": "BTC-USD"
+        },
+        "label": "symbol",
+        "name": "symbol",
+        "options": [
+          {
+            "selected": true,
+            "text": "bitcoin",
+            "value": "BTC-USD"
+          },
+          {
+            "selected": false,
+            "text": "ethereum",
+            "value": "ETH-USD"
+          }
+        ],
+        "query": "bitcoin : 'BTC-USD', ethereum : 'ETH-USD'",
+        "type": "custom"
+      }
+    ]
+  },
+  "annotations": {
+    "list": [
+      {
+        "builtIn": 1,
+        "datasource": {
+          "type": "grafana",
+          "uid": "-- Grafana --"
+        },
+        "enable": true,
+        "hide": true,
+        "iconColor": "rgba(0, 211, 255, 1)",
+        "name": "Annotations & Alerts",
+        "type": "dashboard"
+      }
+    ]
+  },
+  "links": [],
+  "editable": true,
+  "graphTooltip": 0,
+  "timepicker": {},
+  "weekStart": "",
+  "fiscalYearStartMonth": 0,
+  "preload": false,
+  "panels": [
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "dg5nh5xn1qcqoe"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisBorderShow": false,
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisGridShow": true,
+            "axisLabel": "Price (USD)",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "barWidthFactor": 0.4,
+            "drawStyle": "line",
+            "fillOpacity": 0,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "insertNulls": false,
+            "lineInterpolation": "linear",
+            "lineStyle": {
+              "fill": "solid"
+            },
+            "lineWidth": 2,
+            "pointSize": 4,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "auto",
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 80
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 13,
+        "w": 24,
+        "x": 0,
+        "y": 0
+      },
+      "id": 1,
+      "options": {
+        "candleStyle": "candles",
+        "colorStrategy": "open-close",
+        "colors": {
+          "down": "red",
+          "up": "green"
+        },
+        "fields": {
+          "close": "close",
+          "high": "high",
+          "low": "low",
+          "open": "open"
+        },
+        "includeAllFields": true,
+        "legend": {
+          "calcs": [],
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": false
+        },
+        "mode": "candles+volume",
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "pluginVersion": "11.4.0",
+      "targets": [
+        {
+          "builderOptions": {
+            "columns": [],
+            "database": "",
+            "limit": 1000,
+            "meta": {},
+            "mode": "list",
+            "queryType": "table",
+            "table": ""
+          },
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "dg5nh5xn1qcqoe"
+          },
+          "editorType": "sql",
+          "format": 1,
+          "meta": {
+            "builderOptions": {
+              "columns": [],
+              "database": "",
+              "limit": 1000,
+              "meta": {},
+              "mode": "list",
+              "queryType": "table",
+              "table": ""
+            }
+          },
+          "pluginVersion": "4.25.0",
+          "queryType": "table",
+          "rawSql": "\nSELECT\n    symbol,\n    time,\n    open,\n    high,\n    low,\n    close,\n    volume,\n\n    avg(close) OVER (\n        PARTITION BY symbol\n        ORDER BY time\n        ROWS BETWEEN 4 PRECEDING AND CURRENT ROW\n    ) AS ma_5,\n\n    avg(close) OVER (\n        PARTITION BY symbol\n        ORDER BY time\n        ROWS BETWEEN 19 PRECEDING AND CURRENT ROW\n    ) AS ma_20,\n\n    avg(close) OVER (\n        PARTITION BY symbol\n        ORDER BY time\n        ROWS BETWEEN 49 PRECEDING AND CURRENT ROW\n    ) AS ma_50\n\nFROM\n(\n    SELECT\n        symbol,\n        toStartOfMinute(source_event_time) AS time,\n        argMin(price, source_event_time) AS open,\n        argMax(price, source_event_time) AS close,\n        MIN(price) AS low,\n        MAX(price) AS high,\n        MAX(day_volume) AS volume\n    FROM bronze.stock_data_storage\n    WHERE symbol = '${symbol}'\n    GROUP BY symbol, time\n)\nORDER BY time ASC;\n",
+          "refId": "A"
+        }
+      ],
+      "title": "${symbol} Price",
+      "transparent": true,
+      "type": "candlestick"
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "dg5nh5xn1qcqoe"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisBorderShow": false,
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisGridShow": true,
+            "axisLabel": "Volume",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "barWidthFactor": 0.6,
+            "drawStyle": "bars",
+            "fillOpacity": 45,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "insertNulls": false,
+            "lineInterpolation": "linear",
+            "lineStyle": {
+              "fill": "solid"
+            },
+            "lineWidth": 1,
+            "pointSize": 4,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 80
+              }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "ma_20"
+            },
+            "properties": [
+              {
+                "id": "custom.drawStyle",
+                "value": "line"
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 2
+              },
+              {
+                "id": "custom.fillOpacity",
+                "value": 0
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "orange"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 13,
+        "w": 24,
+        "x": 0,
+        "y": 13
+      },
+      "id": 2,
+      "options": {
+        "legend": {
+          "calcs": [],
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "pluginVersion": "11.4.0",
+      "targets": [
+        {
+          "builderOptions": {
+            "columns": [],
+            "database": "",
+            "limit": 1000,
+            "meta": {},
+            "mode": "list",
+            "queryType": "table",
+            "table": ""
+          },
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "dg5nh5xn1qcqoe"
+          },
+          "editorType": "sql",
+          "format": 1,
+          "meta": {
+            "builderOptions": {
+              "columns": [],
+              "database": "",
+              "limit": 1000,
+              "meta": {},
+              "mode": "list",
+              "queryType": "table",
+              "table": ""
+            }
+          },
+          "pluginVersion": "4.25.0",
+          "queryType": "table",
+          "rawSql": "\nSELECT\n    symbol,\n    time,\n    volume,\n\n    avg(volume) OVER (\n        PARTITION BY symbol\n        ORDER BY time\n        ROWS BETWEEN 19 PRECEDING AND CURRENT ROW\n    ) AS ma_20\n\nFROM\n(\n    SELECT\n        symbol,\n        toStartOfMinute(source_event_time) AS time,\n        MAX(day_volume) AS volume\n    FROM bronze.stock_data_storage\n    WHERE symbol = '${symbol}'\n    GROUP BY symbol, time\n)\nORDER BY time ASC;\n",
+          "refId": "A"
+        }
+      ],
+      "title": "${symbol} Volume",
+      "transparent": true,
+      "type": "timeseries"
+    }
+  ]
+}

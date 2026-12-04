@@ -1,0 +1,22 @@
+{
+    "id": "BTC-USD",
+    "price": 59341.15,
+    "time": "1796222420000",
+    "currency": "USD",
+    "exchange": "CCC",
+    "quote_type": 41,
+    "market_hours": 1,
+    "change_percent": -2.7599664,
+    "day_volume": "25581324288",
+    "day_high": 60433.883,
+    "day_low": 59298.98,
+    "change": -1684.2812,
+    "open_price": 59632.45,
+    "last_size": "25581324288",
+    "price_hint": "2",
+    "vol_24hr": "25581324288",
+    "vol_all_currencies": "25581324288",
+    "from_currency": "BTC",
+    "circulating_supply": 20119924.0,
+    "market_cap": 1194217050000.0
+}
