@@ -99,9 +99,8 @@ disimpan di **ClickHouse**, lalu divisualisasikan di **Grafana** — seluruhnya 
    `producer_received_at` dari epoch-ms ke `DateTime64(3,'UTC')`, menambah
    `clickhouse_ingested_at = now64(3,'UTC')`, lalu menulis ke `bronze.stock_data_storage`
    (MergeTree, `ORDER BY (symbol, source_event_time)`).
-7. **Visualisasi** — Grafana membaca ClickHouse via SQL, mengagregasi per menit
-   (`toStartOfMinute`) menjadi candle OHLC + moving average 5/20/50, atau membaca topik Kafka
-   `stock-ohlcv-live` secara langsung (dashboard kedua).
+7. **Visualisasi** — Grafana membaca ClickHouse via SQL dan mengagregasi tick menjadi candle
+   OHLC (bucket 1, 5, dan 15 menit) beserta moving average 5/20/50.
 
 ---
 
@@ -116,10 +115,8 @@ final_project/
 │   └── init.sql                            # 3,7 KB  — DDL: database, Kafka table, MV, storage
 ├── dashboard/
 │   └── grafana/
-│       └── dashboards/
-│           ├── dashboards.yml              # 277 B   — provisioning provider Grafana
-│           ├── real-time-cryptocurrency-dashboard.json  # 9,5 KB — dashboard OHLC dari ClickHouse
-│           └── stock-ohlcv-live.json       # 4,3 KB  — dashboard live dari Kafka
+│       ├── dashboards.yml                  # 277 B   — provisioning provider Grafana
+│       └── real-time-cryptocurrency-dashboard.json  # dashboard OHLC (1/5/15 menit)
 ├── producer/
 │   ├── Dockerfile                          # 259 B   — image producer (python:3.11-slim)
 │   ├── producer.py                         # 2,7 KB  — entrypoint produksi
@@ -207,7 +204,7 @@ Grafana berdiri sendiri (tidak menunggu Kafka).
 | `grafana` | `GF_INSTALL_PLUGINS` | `grafana-clickhouse-datasource` |
 
 **Volume:** `kafka_data`, `grafana_data`, `clickhouse_data`, `clickhouse_logs` (named) —
-plus bind-mount `./dashboard/grafana → /etc/grafana/provisioning`.
+plus bind-mount `./dashboard/grafana → /etc/grafana/provisioning/dashboards`.
 
 **Mengapa begini:** semua port Kafka dibedakan internal/eksternal agar producer di container
 memakai `kafka:29092`, sementara producer yang dijalankan di host memakai `localhost:9092`.
@@ -349,7 +346,7 @@ dan dipartisi berdasarkan waktu.
 
 ---
 
-### 4.6 `dashboard/grafana/dashboards/dashboards.yml` — 13 baris
+### 4.6 `dashboard/grafana/dashboards.yml` — 13 baris
 
 Provisioning provider Grafana (`apiVersion: 1`):
 
@@ -357,7 +354,7 @@ Provisioning provider Grafana (`apiVersion: 1`):
 |---|---|---|
 | `name` | `Stock Pipeline` | Nama provider |
 | `type` | `file` | Dashboard dibaca dari folder |
-| `path` | `/etc/grafana/provisioning/dashboards` | Di-mount dari `./dashboard/grafana` |
+| `path` | `/etc/grafana/provisioning/dashboards` | Sama dengan isi `./dashboard/grafana` (bind-mount) |
 | `updateIntervalSeconds` | `10` | Re-scan file tiap 10 detik |
 | `allowUiUpdates` | `true` | Perubahan via UI tetap tersimpan |
 | `disableDeletion` | `false` | Dashboard boleh dihapus |
@@ -366,38 +363,42 @@ Efeknya: file JSON yang ditambahkan ke folder langsung muncul tanpa impor manual
 
 ---
 
-### 4.7 `dashboard/grafana/dashboards/real-time-cryptocurrency-dashboard.json` — 340 baris, 9,5 KB
+### 4.7 `dashboard/grafana/real-time-cryptocurrency-dashboard.json` — UID `fg532uismcp34f`
 
-Dashboard utama, UID `fg532uismcp34f`.
+Dashboard utama. Isinya diekspor dari Grafana (versi 25) agar file di repo sama dengan
+tampilan yang benar-benar dipakai.
 
-**Variabel template:** `harga` (custom) dengan opsi `BTC-USD` (bitcoin) dan `ETH-USD` (ethereum).
+**Variabel template:** `symbol` (custom) dengan opsi `BTC-USD` (bitcoin) dan `ETH-USD` (ethereum).
 
-**Panel (2 buah, keduanya candlestick):**
+**Panel (3, semuanya candlestick):**
 
-1. **`${harga} Price`** — candle per menit dari `bronze.stock_data_storage`:
-   `toStartOfMinute(event_time)` sebagai sumbu waktu, `argMin(price, ...)` = open,
-   `argMax(...)` = close, `MIN/MAX(price)` = low/high, `MAX(day_volume)` = volume,
-   plus **MA 5/20/50** memakai window function `ROWS BETWEEN n PRECEDING AND CURRENT ROW`.
-2. **`${harga}` (volume)** — volume per menit + MA 20 volume.
+| Panel | Bucket waktu | Isi |
+|---|---|---|
+| `${symbol} Price - 1 min` | `toStartOfMinute(source_event_time)` | candle 1 menit |
+| `${symbol} Price - 5 min` | `toStartOfInterval(..., INTERVAL 5 MINUTE)` | candle 5 menit |
+| `${symbol} Price - 15 min` | `toStartOfInterval(..., INTERVAL 15 MINUTE)` | candle 15 menit |
 
-**Datasource:** `{"type": "grafana-clickhouse-datasource", "uid": "dg5nh5xn1qcqoe"}` (hardcoded).
+Setiap panel membentuk candle dari `bronze.stock_data_storage`: `argMin(price, source_event_time)`
+= open, `argMax(...)` = close, `MIN/MAX(price)` = low/high, `MAX(day_volume)` = volume,
+plus MA 5/20/50 memakai window function `ROWS BETWEEN n PRECEDING AND CURRENT ROW`.
+
+**Datasource:** `{"type": "grafana-clickhouse-datasource", "uid": "dg5nh5xn1qcqoe"}`.
+
+> ⚠️ Filter masih `WHERE symbol = ${symbol}` (tanpa kutip). Untuk variabel *custom*, ClickHouse
+> membacanya sebagai identifier `BTC-USD` dan query gagal — seharusnya `'${symbol}'`.
 
 ---
 
-### 4.8 `dashboard/grafana/dashboards/stock-ohlcv-live.json` — 161 baris, 4,3 KB
+### 4.8 Catatan restrukturisasi folder dashboard
 
-Dashboard kedua (*live streaming*), UID `stock-ohlcv-live`, tag `stock`, `kafka`, `mvp`.
-Sumbernya **bukan ClickHouse**, melainkan topik Kafka `stock-ohlcv-live` lewat
-**Grafana Kafka datasource plugin** (`topicName`, `autoOffsetReset: lastN`).
+Folder `dashboards/` sudah dihapus; `dashboards.yml` dan JSON dashboard kini berada langsung di
+`dashboard/grafana/`. Karena Grafana hanya membaca file provider dari subfolder
+`provisioning/dashboards/`, mount di Compose ikut berubah menjadi
+`./dashboard/grafana:/etc/grafana/provisioning/dashboards` (sebelumnya ke `/etc/grafana/provisioning`).
+Nilai `path` di `dashboards.yml` **tidak perlu diubah**.
 
-| Panel | Tipe | Isi |
-|---|---|---|
-| Live 1m Candlestick (latest revisions stream) | candlestick | 50 pesan terakhir, alias `candles` |
-| Latest price (close of newest candle revision) | stat | 30 pesan terakhir, alias `{{field}}` |
-| High / Low of active candles | stat | 2 query: alias `high` dan `low` |
-| Ingestion activity (updates per candle stream) | barchart | 100 pesan terakhir, alias `updates` |
-
-Topik ini seharusnya diproduksi oleh job Spark (lihat 4.10) — **belum ada di repo**.
+Dashboard kedua `stock-ohlcv-live.json` (sumber Kafka, butuh job Spark) sudah tidak ada di
+workspace maupun di Grafana.
 
 ---
 
@@ -598,9 +599,9 @@ Perbedaan versi ini menjelaskan kenapa `__pycache__` bertanda `cpython-314`.
    Seharusnya `symbol = '${harga}'`.
 3. **Datasource UID hardcoded** (`dg5nh5xn1qcqoe`) — di instance Grafana baru UID ini tidak
    ada, sehingga panel gagal memuat. Gunakan variabel datasource atau samakan UID-nya.
-4. **Plugin Kafka tidak terpasang.** `stock-ohlcv-live.json` butuh datasource Kafka, tetapi
-   `GF_INSTALL_PLUGINS` hanya memasang `grafana-clickhouse-datasource`. Tambahkan
-   `grafana-kafka-datasource` bila dashboard itu ingin dipakai.
+4. ~~**Plugin Kafka tidak terpasang.**~~ Sudah tidak relevan — dashboard `stock-ohlcv-live.json`
+   dihapus. Plugin Kafka (`hamedkarbasi93-kafka-datasource`) ternyata terpasang lewat UI, tetapi
+   topiknya tidak pernah terisi karena job Spark tidak ada.
 5. **Service `pyspark` tidak ada.** `tests/catetan.sh` merujuk container `pyspark` dan skrip
    `processing/ohlcv_job.py` + `processing/peek_candles.py` yang tidak ada di repo —
    jalur OHLCV → `stock-ohlcv-live` belum bisa direproduksi.
